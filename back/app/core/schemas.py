@@ -37,21 +37,6 @@ class PatientOut(Schema):
 
 
 
-class ConsultationSchema(Schema):
-    id: int
-    date: str
-    medecin: str
-    etablissement: str
 
 
-class CreateRendezVousSchema(Schema):
-    patient_id: int
-    medecin_id: int
-    etablissement_id: int
 
-    date: str
-    heure: str
-
-class DisponibiliteSchema(Schema):
-    medecin_id: int
-    date: str

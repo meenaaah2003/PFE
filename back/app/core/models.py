@@ -95,6 +95,15 @@ class Patient(models.Model):
 
     def __str__(self):
         return f"{self.nom} {self.prenom}"
+    
+
+
+    ####################################
+class Specialite(models.Model):
+    nom = models.CharField(max_length=100)
+
+    def __str__(self):
+        return self.nom
 
 
 # ================================
@@ -102,7 +111,11 @@ class Patient(models.Model):
 # ================================
 class Medecin(models.Model):
     compte = models.OneToOneField(Compte, on_delete=models.CASCADE, related_name='medecin')
-
+    specialite = models.ManyToManyField(
+        Specialite,
+        null=True,
+        blank=True
+    )
     numero_ordre = models.CharField(max_length=50, unique=True)
     diplome = models.FileField(upload_to='documents/medecins/')
     carte_professionnelle = models.FileField(upload_to='documents/medecins/')
@@ -121,6 +134,10 @@ class Etablissement(models.Model):
         ('hopital', 'Hôpital'),
         ('clinique', 'Clinique'),
     ]
+    SECTEUR_CHOICES = [
+    ('public', 'Public'),
+    ('prive', 'Privé'),
+    ]
     responsable = models.OneToOneField(
     Compte,
     on_delete=models.CASCADE,
@@ -130,6 +147,8 @@ class Etablissement(models.Model):
 )
     nom = models.CharField(max_length=200)
     type = models.CharField(max_length=20, choices=TYPE_CHOICES)
+    
+    secteur = models.CharField(max_length=10, choices=SECTEUR_CHOICES, null=True, blank=True)
     adresse = models.TextField()
 
     def __str__(self):
@@ -188,8 +207,6 @@ class Consultation(models.Model):
     symptomes = models.TextField()
     diagnostic = models.TextField()
     recommandations = models.TextField(blank=True)
-    remarque = models.TextField(null=True, blank=True)
-
     visibilite = models.CharField(
         max_length=20,
         choices=[
@@ -203,33 +220,127 @@ class Consultation(models.Model):
 
     def __str__(self):
         return f"{self.patient} - {self.date}"
+    
+    #########################################
+class SessionExamens(models.Model):
+    TYPE_CHOICES = [
+        ('analyse', 'Analyse'),
+        ('imagerie', 'Imagerie'),
+    ]
+    STATUS_CHOICES = [
+        ('prescrite', 'Prescrite'),
+        ('en_attente', 'En attente'),
+        ('resultats_saisis', 'Résultats saisis'),
+        ('terminee', 'Terminée'),]
+    parent = models.ForeignKey(
+    'self',
+    null=True,
+    blank=True,
+    on_delete=models.CASCADE,
+    related_name='sous_sessions'
+    )
+    patient = models.ForeignKey(
+        Patient,
+        on_delete=models.CASCADE,
+        related_name='sessions_examens'
+    )
+    medecin = models.ForeignKey(
+        Medecin,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='sessions_prescrites'
+    )
+    consultation = models.ForeignKey(
+        Consultation,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='sessions_examens'
+    )
+    rdv = models.OneToOneField(
+        RendezVous,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='session_examens'
+    )
+    labo = models.ForeignKey(
+        Etablissement,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='sessions_examens'
+    )
+    type = models.CharField(max_length=10, choices=TYPE_CHOICES, null=True, blank=True)
+    date = models.DateTimeField( null = True,blank=True)
 
+    # interprétation générale (pour les bilans)
+    interpretation = models.TextField(null=True, blank=True)
+    interpretation_par = models.ForeignKey(
+        Compte,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='interpretations_saisies'
+    )
+    interpretation_le = models.DateTimeField(null=True, blank=True)
+    statut = models.CharField(
+        max_length=20, 
+        choices=STATUS_CHOICES, 
+        default='prescrite'
+    )
 
-
-
+    def __str__(self):
+        return f"Session {self.patient} - {self.date}"
 
 # ================================
 # 🧪 Examen
 # ================================
 class Examen(models.Model):
+    STATUTS_EXAMEN = [
+    ('non_reserve', 'Non réservé'),
+    ('reserve', 'Réservé'),
+    ('termine', 'Terminé'),
+     ]
 
-    consultation = models.ForeignKey(
-        Consultation,
-        on_delete=models.SET_NULL,
+    statut = models.CharField(
+    max_length=20,
+    choices=STATUTS_EXAMEN,
+    default='non_reserve'
+   )
+    session = models.ForeignKey(
+        SessionExamens,
+        on_delete=models.CASCADE,
+        related_name='examens',
+        null=True,
+        blank=True
+    )
+    sous_session = models.ForeignKey(
+    'SessionExamens',
+    null=True,
+    blank=True,
+    on_delete=models.SET_NULL,
+    related_name='examens_reserves'
+)
+    
+    nom = models.CharField(max_length=200)
+    
+
+    # traçabilité
+    resultat_par = models.ForeignKey(
+        Compte,
         null=True,
         blank=True,
-        related_name='examens'
+        on_delete=models.SET_NULL,
+        related_name='examens_saisis'
     )
+    resultat_le = models.DateTimeField(null=True, blank=True)
 
-    rdv = models.OneToOneField(
-    RendezVous,
-    on_delete=models.SET_NULL,
-    null=True,
-    blank=True
-)
+    def __str__(self):
+        return self.nom
 
-    nom = models.CharField(max_length=200)
-    date = models.DateTimeField()
+    
 
 #==========================================
 class TypeImagerie(models.Model):
@@ -239,25 +350,38 @@ class TypeImagerie(models.Model):
         return self.nom
     
 
+
 #=======================================
 class ImageriePrescrite(Examen):
-    type = models.ForeignKey(TypeImagerie, on_delete= models.CASCADE)
-    resultat_image = models.ImageField(
-        upload_to='examens/imagerie/',
-        null=True,
-        blank=True
-    )
+    type = models.ForeignKey(TypeImagerie, on_delete=models.CASCADE)
+    
     partie_corps = models.CharField(max_length=100)
+    rapport = models.TextField(null=True, blank=True)  
 
-
-
+#===========================================================
+class ImageExamen(models.Model):
+    examen = models.ForeignKey(
+        ImageriePrescrite,
+        on_delete=models.CASCADE,
+        related_name='images'
+    )
+    image = models.ImageField(upload_to='examens/imagerie/')
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    
+#################################################
+class TypeAnalyse(models.Model):
+    nom = models.CharField(max_length=200)  # ex: "Glycémie", "NFS", "CRP"
+    unite = models.CharField(max_length=50, null=True, blank=True)  # ex: "mg/dL"
+    valeur_min = models.FloatField(null=True, blank=True)
+    valeur_max = models.FloatField(null=True, blank=True)
+    
+    def __str__(self):
+        return self.nom
     
 #==================================================
 class BilanAnalyse(Examen):
-    resultat = models.TextField(
-        null=True,
-        blank=True
-        )
+    type = models.ForeignKey(TypeAnalyse, on_delete=models.CASCADE,null=True, blank=True)
+    resultat = models.TextField(null=True, blank=True)
 
 
 # ================================
@@ -329,3 +453,38 @@ class Message(models.Model):
 
     contenu = models.TextField()
     date = models.DateTimeField(auto_now_add=True)
+
+
+#===========================================
+#assistant etablissement
+#================================================
+class AssistantEtablissement(models.Model):
+    compte = models.OneToOneField(
+        Compte,
+        on_delete=models.CASCADE,
+        related_name='assistant'
+    )
+    etablissement = models.ForeignKey(
+        Etablissement,
+        on_delete=models.CASCADE,
+        related_name='assistants'
+    )
+
+    def __str__(self):
+        return f"{self.compte} - {self.etablissement}"
+
+
+class Biologiste(models.Model):
+    compte = models.OneToOneField(
+        Compte,
+        on_delete=models.CASCADE,
+        related_name='biologiste'
+    )
+    etablissement = models.ForeignKey(
+        Etablissement,
+        on_delete=models.CASCADE,
+        related_name='biologistes'
+    )
+
+    def __str__(self):
+        return f"{self.compte} - {self.etablissement}"
